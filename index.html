@@ -1521,7 +1521,7 @@
     </div>
   </div>
 
-  <!-- モーダル5：1日2件上限警告（新規入力ブロック） -->
+  <!-- モーダル5：1日3件上限警告（新規入力ブロック） -->
   <div id="warnLimitModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="warnLimitModalTitle">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -1532,7 +1532,7 @@
         <img src="warn.JPG" alt="やりすぎ注意の警告イラスト" class="illustration-preview-img">
       </div>
       <div id="warnLimitMessage" class="warn-message-box">
-        1日2件の上限に達したため、新規入力はできないにゃ！<br>
+        1日3件の上限に達したため、新規入力はできないにゃ！<br>
         既存データの編集・削除はできるにゃよ。
       </div>
       <div class="modal-footer">
@@ -1558,7 +1558,7 @@
 
       const FIXED_BET_TYPE = '複勝';
 
-      const DAILY_RECORD_LIMIT = 2;
+      const DAILY_RECORD_LIMIT = 3;
 
       const ILLUST = {
         normal: 'kanri.JPG',
@@ -1640,7 +1640,7 @@
         illustrationModal: document.getElementById('illustrationModal'),
         illustrationModalTitle: document.getElementById('illustrationModalTitle'),
         illustrationModalImg: document.getElementById('illustrationModalImg'),
-        // 1日2件上限警告モーダル
+        // 1日3件上限警告モーダル
         warnLimitModal: document.getElementById('warnLimitModal'),
         warnLimitMessage: document.getElementById('warnLimitMessage')
       };
@@ -2399,7 +2399,7 @@
       document.getElementById('closeIllustrationModalBtn').addEventListener('click', closeIllustrationModal);
       document.getElementById('cancelIllustrationModalBtn').addEventListener('click', closeIllustrationModal);
 
-      // 1日2件上限警告モーダル操作
+      // 1日3件上限警告モーダル操作
       document.getElementById('closeWarnLimitModalBtn').addEventListener('click', closeWarnLimitModal);
       document.getElementById('cancelWarnLimitModalBtn').addEventListener('click', closeWarnLimitModal);
 
