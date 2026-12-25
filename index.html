@@ -39,6 +39,9 @@
       --minus-bg: #fef2f2;
       --minus-border: #fecaca;
       --even-color: #475569;
+      --pending-color: #475569;
+      --pending-bg: #f1f5f9;
+      --pending-border: #cbd5e1;
 
       --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
       --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.09);
@@ -435,6 +438,11 @@
       border-left-color: var(--minus-color);
     }
 
+    .record-card.is-pending {
+      border-left-color: #64748b;
+      background: linear-gradient(to right, rgba(241, 245, 249, 0.85), var(--bg-subtle) 35%);
+    }
+
     .record-top-row {
       display: flex;
       justify-content: space-between;
@@ -471,6 +479,16 @@
       background: #ffffff;
       color: var(--primary);
       border: 1px solid #b7dcc8;
+    }
+
+    .pending-badge {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--pending-bg);
+      color: var(--pending-color);
+      border: 1px solid var(--pending-border);
     }
 
     .record-datetime {
@@ -546,6 +564,7 @@
     .record-profit.is-plus { color: var(--plus-color); }
     .record-profit.is-minus { color: var(--minus-color); }
     .record-profit.is-even { color: var(--even-color); }
+    .record-profit.is-pending { color: var(--pending-color); font-size: 14px; }
 
     .record-actions {
       display: flex;
@@ -950,6 +969,12 @@
       box-shadow: 0 0 0 3px var(--primary-light);
     }
 
+    .text-input:disabled {
+      background: var(--pending-bg);
+      color: var(--text-muted);
+      cursor: not-allowed;
+    }
+
     .money-input-wrap {
       position: relative;
       display: flex;
@@ -1001,6 +1026,18 @@
       border-color: var(--border-color);
     }
 
+    .quick-money-btn.pending-btn {
+      background: var(--pending-bg);
+      color: var(--pending-color);
+      border-color: var(--pending-border);
+    }
+
+    .quick-money-btn.pending-btn.is-active {
+      background: #475569;
+      color: #ffffff;
+      border-color: #475569;
+    }
+
     .live-profit-box {
       border-radius: 14px;
       padding: 12px 14px;
@@ -1023,6 +1060,12 @@
       background: var(--minus-bg);
       border-color: var(--minus-border);
       color: var(--minus-color);
+    }
+
+    .live-profit-box.is-pending {
+      background: var(--pending-bg);
+      border-color: var(--pending-border);
+      color: var(--pending-color);
     }
 
     .live-profit-left {
@@ -1368,10 +1411,11 @@
           <div class="form-group">
             <label class="form-label" for="recPayoutInput">払戻金額（回収額だにゃ）</label>
             <div class="money-input-wrap">
-              <input type="number" id="recPayoutInput" class="text-input num" min="0" step="10" placeholder="0" required>
+              <input type="number" id="recPayoutInput" class="text-input num" min="0" step="10" placeholder="0">
               <span class="yen-suffix">円</span>
             </div>
             <div class="quick-money-row">
+              <button type="button" class="quick-money-btn pending-btn" id="togglePendingPayoutBtn">保留(結果待ち)</button>
               <button type="button" class="quick-money-btn zero-btn" id="setZeroPayoutBtn">0円(ハズレ)</button>
               <button type="button" class="quick-money-btn" data-target="payout" data-add="100">+100</button>
               <button type="button" class="quick-money-btn" data-target="payout" data-add="1000">+1千</button>
@@ -1384,7 +1428,7 @@
         <div id="liveProfitBox" class="live-profit-box">
           <div class="live-profit-left">
             <img id="liveProfitImg" src="even.JPG" alt="収支判定イラスト" class="live-profit-chara">
-            <span class="live-profit-label">今回の複勝プラスマイナス収支だにゃ</span>
+            <span id="liveProfitLabel" class="live-profit-label">今回の複勝プラスマイナス収支だにゃ</span>
           </div>
           <span id="liveProfitValue" class="live-profit-val num">±0円</span>
         </div>
@@ -1534,6 +1578,7 @@
 
       // フォーム一時選択状態
       let formCategory = 'JRA';
+      let formPending = false;
 
       // DOM要素キャッシュ
       const els = {
@@ -1577,8 +1622,10 @@
         recJockeyInput: document.getElementById('recJockeyInput'),
         recBetAmountInput: document.getElementById('recBetAmountInput'),
         recPayoutInput: document.getElementById('recPayoutInput'),
+        togglePendingPayoutBtn: document.getElementById('togglePendingPayoutBtn'),
         liveProfitBox: document.getElementById('liveProfitBox'),
         liveProfitImg: document.getElementById('liveProfitImg'),
+        liveProfitLabel: document.getElementById('liveProfitLabel'),
         liveProfitValue: document.getElementById('liveProfitValue'),
         recMemoInput: document.getElementById('recMemoInput'),
         // アーカイブモーダル
@@ -1605,6 +1652,10 @@
         if (!hasData) return ILLUST.normal;
         if (profit === 0) return ILLUST.even;
         return profit > 0 ? ILLUST.win : ILLUST.lose;
+      }
+
+      function isPendingRecord(r) {
+        return r && (r.status === 'pending' || r.payoutAmount === null || r.payoutAmount === undefined || r.payoutAmount === '');
       }
 
       // =========================================
@@ -1737,15 +1788,22 @@
       }
 
       // =========================================
-      // 集計ロジック
+      // 集計ロジック（保留中は除外）
       // =========================================
       function calcStats(list) {
         let betTotal = 0;
         let payoutTotal = 0;
         let winCount = 0;
+        let settledCount = 0;
+        let pendingCount = 0;
         const activeDays = new Set();
 
         list.forEach(r => {
+          if (isPendingRecord(r)) {
+            pendingCount++;
+            return;
+          }
+          settledCount++;
           const bet = Number(r.betAmount) || 0;
           const pay = Number(r.payoutAmount) || 0;
           betTotal += bet;
@@ -1758,7 +1816,8 @@
         const recoveryRate = betTotal > 0 ? Math.round((payoutTotal / betTotal) * 100) : 0;
 
         return {
-          count: list.length,
+          count: settledCount,
+          pendingCount,
           winCount,
           betTotal,
           payoutTotal,
@@ -1792,24 +1851,26 @@
         const dayRecords = records.filter(r => r.date === selectedDate);
         const dayStats = calcStats(dayRecords);
         els.dailyLabelDate.textContent = `${mNum}/${dNum}(${getDayOfWeekJa(selectedDate)})`;
+        const dayPendingSuffix = dayStats.pendingCount > 0 ? ` 仮${dayStats.pendingCount}` : '';
         updateSummaryCard(
           els.dailyNetProfit,
           els.dailyInOut,
           els.dailyRateCount,
           dayStats,
-          `${dayStats.count}戦${dayStats.winCount}勝`
+          `${dayStats.count}戦${dayStats.winCount}勝${dayPendingSuffix}`
         );
 
         // 2. 1ヶ月の収支（選択月）
         const monthRecords = records.filter(r => r.date && r.date.startsWith(monthPrefix));
         const monthStats = calcStats(monthRecords);
         els.monthlyLabelMonth.textContent = `${yearPrefix}年${mNum}月`;
+        const monthPendingSuffix = monthStats.pendingCount > 0 ? ` 仮${monthStats.pendingCount}` : '';
         updateSummaryCard(
           els.monthlyNetProfit,
           els.monthlyInOut,
           els.monthlyRateDays,
           monthStats,
-          `${monthStats.daysCount}日/${monthStats.count}戦`
+          `${monthStats.daysCount}日/${monthStats.count}戦${monthPendingSuffix}`
         );
 
         // 3. 年間収支（選択年）
@@ -1895,16 +1956,19 @@
         });
 
         els.recordListContainer.innerHTML = sorted.map(r => {
+          const pending = isPendingRecord(r);
           const bet = Number(r.betAmount) || 0;
-          const pay = Number(r.payoutAmount) || 0;
+          const pay = pending ? 0 : (Number(r.payoutAmount) || 0);
           const profit = pay - bet;
-          const profitClass = getProfitClass(profit);
-          const resultImgSrc = getIllustrationByProfit(profit, true);
-          const resultImgAlt = profit > 0
-            ? '当たりイラスト'
-            : profit < 0
-              ? 'ハズレイラスト'
-              : 'イーブンイラスト';
+          const profitClass = pending ? 'is-pending' : getProfitClass(profit);
+          const resultImgSrc = pending ? ILLUST.normal : getIllustrationByProfit(profit, true);
+          const resultImgAlt = pending
+            ? '結果待ちイラスト'
+            : profit > 0
+              ? '当たりイラスト'
+              : profit < 0
+                ? 'ハズレイラスト'
+                : 'イーブンイラスト';
           const dateShort = r.date ? r.date.slice(5).replace('-', '/') : '';
           const popOddsLabel = r.winPopularity && r.winOdds !== undefined && r.winOdds !== ''
             ? `単勝${escapeHtml(r.winPopularity)}番人気 (${escapeHtml(r.winOdds)}倍)`
@@ -1919,6 +1983,13 @@
           const jockeyBadgeHtml = r.jockey
             ? `<span class="bet-badge">騎手:${escapeHtml(r.jockey)}</span>`
             : '';
+          const pendingBadgeHtml = pending
+            ? `<span class="pending-badge">結果待ち</span>`
+            : '';
+          const moneyFlowHtml = pending
+            ? `購入 ${formatYen(bet)} → 払戻 保留中`
+            : `購入 ${formatYen(bet)} → 払戻 ${formatYen(pay)}`;
+          const profitDisplay = pending ? '保留中' : formatSignedYen(profit);
 
           return `
             <article class="record-card ${profitClass}">
@@ -1926,6 +1997,7 @@
                 <div class="record-badges">
                   <span class="cat-badge" data-cat="${escapeHtml(r.category)}">${escapeHtml(r.category)}</span>
                   <span class="bet-badge">${FIXED_BET_TYPE}</span>
+                  ${pendingBadgeHtml}
                   ${popBadgeHtml}
                   ${jockeyBadgeHtml}
                 </div>
@@ -1936,11 +2008,11 @@
                 <div class="record-info">
                   <div class="record-race">${escapeHtml(r.raceName || 'レース・開催場未入力だにゃ')}</div>
                   <div class="record-money-flow num">
-                    購入 ${formatYen(bet)} → 払戻 ${formatYen(pay)}
+                    ${moneyFlowHtml}
                   </div>
                 </div>
                 <div class="record-right">
-                  <div class="record-profit num ${profitClass}">${formatSignedYen(profit)}</div>
+                  <div class="record-profit num ${profitClass}">${profitDisplay}</div>
                   <div class="record-actions">
                     <button type="button" class="mini-icon-btn" data-action="edit" data-id="${r.id}" aria-label="編集するにゃ">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1982,21 +2054,25 @@
           els.breakdownContainer.innerHTML = dayRows.map(row => {
             const [, mm, dd] = row.dateStr.split('-');
             const isSelected = row.dateStr === selectedDate;
-            const colorStyle = row.stats.profit > 0
-              ? 'color: var(--plus-color);'
-              : row.stats.profit < 0
-                ? 'color: var(--minus-color);'
-                : 'color: var(--even-color);';
+            const hasSettled = row.stats.count > 0;
+            const colorStyle = !hasSettled
+              ? 'color: var(--pending-color);'
+              : row.stats.profit > 0
+                ? 'color: var(--plus-color);'
+                : row.stats.profit < 0
+                  ? 'color: var(--minus-color);'
+                  : 'color: var(--even-color);';
+            const pendingText = row.stats.pendingCount > 0 ? ` / 保留${row.stats.pendingCount}件` : '';
 
             return `
               <div class="breakdown-row is-clickable ${isSelected ? 'is-selected-day' : ''}" data-jump-date="${row.dateStr}">
                 <div class="breakdown-left">
                   <span class="breakdown-name num">${Number(mm)}月${Number(dd)}日 (${getDayOfWeekJa(row.dateStr)})</span>
-                  <span class="breakdown-sub num">${row.stats.count}戦${row.stats.winCount}勝 / 投資 ${row.stats.betTotal.toLocaleString()}円</span>
+                  <span class="breakdown-sub num">${row.stats.count}戦${row.stats.winCount}勝 / 投資 ${row.stats.betTotal.toLocaleString()}円${pendingText}</span>
                 </div>
                 <div class="breakdown-right num">
-                  <div class="breakdown-profit" style="${colorStyle}">${formatSignedYen(row.stats.profit)}</div>
-                  <div class="breakdown-rate">回収率 ${row.stats.recoveryRate}%</div>
+                  <div class="breakdown-profit" style="${colorStyle}">${hasSettled ? formatSignedYen(row.stats.profit) : '保留中'}</div>
+                  <div class="breakdown-rate">${hasSettled ? `回収率 ${row.stats.recoveryRate}%` : '集計対象外'}</div>
                 </div>
               </div>
             `;
@@ -2008,6 +2084,7 @@
         if (breakdownMode === 'category') {
           const groups = {};
           monthRecords.forEach(r => {
+            if (isPendingRecord(r)) return;
             const key = r.category || 'JRA';
             if (!groups[key]) groups[key] = [];
             groups[key].push(r);
@@ -2016,6 +2093,11 @@
           const rows = Object.entries(groups)
             .map(([name, items]) => ({ name, stats: calcStats(items) }))
             .sort((a, b) => b.stats.profit - a.stats.profit);
+
+          if (rows.length === 0) {
+            els.breakdownContainer.innerHTML = `<div class="empty-state">確定済みのデータはまだないにゃ〜。</div>`;
+            return;
+          }
 
           els.breakdownContainer.innerHTML = rows.map(row => {
             const colorStyle = row.stats.profit > 0
@@ -2044,6 +2126,7 @@
         if (breakdownMode === 'popularity') {
           const groups = {};
           monthRecords.forEach(r => {
+            if (isPendingRecord(r)) return;
             const popVal = String(r.winPopularity || '').trim();
             const key = popVal ? `${popVal}番人気` : '人気未入力';
             const sortOrder = popVal ? Number(popVal) : 999;
@@ -2054,6 +2137,11 @@
           const rows = Object.entries(groups)
             .map(([name, data]) => ({ name, sortOrder: data.sortOrder, stats: calcStats(data.items) }))
             .sort((a, b) => a.sortOrder - b.sortOrder);
+
+          if (rows.length === 0) {
+            els.breakdownContainer.innerHTML = `<div class="empty-state">確定済みのデータはまだないにゃ〜。</div>`;
+            return;
+          }
 
           els.breakdownContainer.innerHTML = rows.map(row => {
             const colorStyle = row.stats.profit > 0
@@ -2081,6 +2169,7 @@
         // 騎手別モード
         const groups = {};
         monthRecords.forEach(r => {
+          if (isPendingRecord(r)) return;
           const jockeyName = String(r.jockey || '').trim() || '騎手未入力';
           if (!groups[jockeyName]) groups[jockeyName] = [];
           groups[jockeyName].push(r);
@@ -2089,6 +2178,11 @@
         const rows = Object.entries(groups)
           .map(([name, items]) => ({ name, stats: calcStats(items) }))
           .sort((a, b) => b.stats.profit - a.stats.profit);
+
+        if (rows.length === 0) {
+          els.breakdownContainer.innerHTML = `<div class="empty-state">確定済みのデータはまだないにゃ〜。</div>`;
+          return;
+        }
 
         els.breakdownContainer.innerHTML = rows.map(row => {
           const colorStyle = row.stats.profit > 0
@@ -2178,12 +2272,17 @@
           let valText = '記録なしにゃ';
           let valColor = 'color: var(--text-muted); font-weight: 600;';
           if (hasData) {
-            valText = formatCompactSignedYen(mStats.profit);
-            valColor = mStats.profit > 0
-              ? 'color: var(--plus-color);'
-              : mStats.profit < 0
-                ? 'color: var(--minus-color);'
-                : 'color: var(--even-color);';
+            if (mStats.count === 0 && mStats.pendingCount > 0) {
+              valText = '保留中';
+              valColor = 'color: var(--pending-color); font-weight: 700;';
+            } else {
+              valText = formatCompactSignedYen(mStats.profit);
+              valColor = mStats.profit > 0
+                ? 'color: var(--plus-color);'
+                : mStats.profit < 0
+                  ? 'color: var(--minus-color);'
+                  : 'color: var(--even-color);';
+            }
           }
 
           tiles.push(`
@@ -2208,15 +2307,33 @@
         `).join('');
       }
 
+      function syncPendingUiState() {
+        els.togglePendingPayoutBtn.classList.toggle('is-active', formPending);
+        els.recPayoutInput.disabled = formPending;
+        if (formPending) {
+          els.recPayoutInput.value = '';
+        }
+      }
+
       function updateLiveProfitPreview() {
+        if (formPending) {
+          els.liveProfitLabel.textContent = '結果待ちだにゃ（集計対象外）';
+          els.liveProfitValue.textContent = '保留中';
+          els.liveProfitBox.classList.remove('is-plus', 'is-minus');
+          els.liveProfitBox.classList.add('is-pending');
+          els.liveProfitImg.src = ILLUST.normal;
+          return;
+        }
+
         const hasBet = els.recBetAmountInput.value !== '';
         const hasPay = els.recPayoutInput.value !== '';
         const bet = Number(els.recBetAmountInput.value) || 0;
         const pay = Number(els.recPayoutInput.value) || 0;
         const diff = pay - bet;
 
+        els.liveProfitLabel.textContent = '今回の複勝プラスマイナス収支だにゃ';
         els.liveProfitValue.textContent = formatSignedYen(diff);
-        els.liveProfitBox.classList.remove('is-plus', 'is-minus');
+        els.liveProfitBox.classList.remove('is-plus', 'is-minus', 'is-pending');
         if (diff > 0) els.liveProfitBox.classList.add('is-plus');
         if (diff < 0) els.liveProfitBox.classList.add('is-minus');
 
@@ -2236,6 +2353,7 @@
           els.recordModalTitle.textContent = '複勝収支を編集するにゃ';
           els.editRecordId.value = editItem.id;
           formCategory = CATEGORIES.includes(editItem.category) ? editItem.category : 'JRA';
+          formPending = isPendingRecord(editItem);
           els.recDateInput.value = editItem.date || selectedDate;
           els.recTimeInput.value = editItem.time || getNowTimeStr();
           els.recRaceInput.value = editItem.raceName || '';
@@ -2243,10 +2361,11 @@
           els.recWinOddsInput.value = editItem.winOdds !== undefined ? editItem.winOdds : '';
           els.recJockeyInput.value = editItem.jockey || '';
           els.recBetAmountInput.value = editItem.betAmount;
-          els.recPayoutInput.value = editItem.payoutAmount;
+          els.recPayoutInput.value = formPending ? '' : editItem.payoutAmount;
           els.recMemoInput.value = editItem.memo || '';
         } else {
           els.recordModalTitle.textContent = '複勝収支を記録するにゃ';
+          formPending = false;
           els.recDateInput.value = selectedDate;
           els.recTimeInput.value = getNowTimeStr();
           els.recPopularityInput.value = '';
@@ -2257,6 +2376,7 @@
         }
 
         renderFormChips();
+        syncPendingUiState();
         updateLiveProfitPreview();
         els.recordModal.classList.add('open');
       }
@@ -2422,10 +2542,14 @@
         renderFormChips();
       });
 
-      // 金額クイック加算・クリアボタン
+      // 金額クイック加算・クリア・保留ボタン
       document.querySelectorAll('.quick-money-btn[data-add]').forEach(btn => {
         btn.addEventListener('click', () => {
           const targetInput = btn.dataset.target === 'bet' ? els.recBetAmountInput : els.recPayoutInput;
+          if (btn.dataset.target === 'payout' && formPending) {
+            formPending = false;
+            syncPendingUiState();
+          }
           const current = Number(targetInput.value) || 0;
           const add = Number(btn.dataset.add) || 0;
           targetInput.value = current + add;
@@ -2438,13 +2562,27 @@
         updateLiveProfitPreview();
       });
 
+      els.togglePendingPayoutBtn.addEventListener('click', () => {
+        formPending = !formPending;
+        syncPendingUiState();
+        updateLiveProfitPreview();
+      });
+
       document.getElementById('setZeroPayoutBtn').addEventListener('click', () => {
+        formPending = false;
+        syncPendingUiState();
         els.recPayoutInput.value = 0;
         updateLiveProfitPreview();
       });
 
       els.recBetAmountInput.addEventListener('input', updateLiveProfitPreview);
-      els.recPayoutInput.addEventListener('input', updateLiveProfitPreview);
+      els.recPayoutInput.addEventListener('input', () => {
+        if (formPending && els.recPayoutInput.value !== '') {
+          formPending = false;
+          syncPendingUiState();
+        }
+        updateLiveProfitPreview();
+      });
 
       // フォーム保存送信
       els.recordForm.addEventListener('submit', (e) => {
@@ -2468,7 +2606,10 @@
         const savedBetTypes = [FIXED_BET_TYPE];
         const betTypeStr = FIXED_BET_TYPE;
         const betAmount = Math.max(0, Math.round(Number(els.recBetAmountInput.value) || 0));
-        const payoutAmount = Math.max(0, Math.round(Number(els.recPayoutInput.value) || 0));
+        const payoutRaw = els.recPayoutInput.value.trim();
+        const isPending = formPending || payoutRaw === '';
+        const status = isPending ? 'pending' : 'settled';
+        const payoutAmount = isPending ? null : Math.max(0, Math.round(Number(payoutRaw) || 0));
         const memo = els.recMemoInput.value.trim();
 
         if (editId) {
@@ -2484,9 +2625,10 @@
             target.betTypes = savedBetTypes;
             target.betType = betTypeStr;
             target.betAmount = betAmount;
+            target.status = status;
             target.payoutAmount = payoutAmount;
             target.memo = memo;
-            showToast('複勝収支を更新したにゃ！');
+            showToast(isPending ? '保留として保存したにゃ！' : '複勝収支を更新したにゃ！');
           }
         } else {
           records.push({
@@ -2501,10 +2643,11 @@
             betTypes: savedBetTypes,
             betType: betTypeStr,
             betAmount,
+            status,
             payoutAmount,
             memo
           });
-          showToast('複勝収支を記録したにゃ！');
+          showToast(isPending ? '保留として記録したにゃ！' : '複勝収支を記録したにゃ！');
         }
 
         selectedDate = date;
@@ -2563,9 +2706,10 @@
         const lines = [header.join(',')];
 
         sorted.forEach(r => {
+          const pending = isPendingRecord(r);
           const bet = Number(r.betAmount) || 0;
-          const pay = Number(r.payoutAmount) || 0;
-          const profit = pay - bet;
+          const pay = pending ? '' : (Number(r.payoutAmount) || 0);
+          const profit = pending ? '保留中' : (pay - bet);
           const cols = [
             r.date,
             r.time,
