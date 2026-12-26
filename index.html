@@ -1521,7 +1521,7 @@
     </div>
   </div>
 
-  <!-- モーダル5：1日7件上限警告（新規入力ブロック） -->
+  <!-- モーダル5：1日上限警告（新規入力ブロック） -->
   <div id="warnLimitModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="warnLimitModalTitle">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -1532,7 +1532,7 @@
         <img src="warn.JPG" alt="やりすぎ注意の警告イラスト" class="illustration-preview-img">
       </div>
       <div id="warnLimitMessage" class="warn-message-box">
-        1日7件の上限に達したため、新規入力はできないにゃ！<br>
+        1日の上限に達したため、新規入力はできないにゃ！<br>
         既存データの編集・削除はできるにゃよ。
       </div>
       <div class="modal-footer">
@@ -1558,7 +1558,10 @@
 
       const FIXED_BET_TYPE = '複勝';
 
-      const DAILY_RECORD_LIMIT = 7;
+      const DAILY_RECORD_LIMITS = {
+        JRA: 10,
+        NAR: 5
+      };
 
       const ILLUST = {
         normal: 'kanri.JPG',
@@ -1640,7 +1643,7 @@
         illustrationModal: document.getElementById('illustrationModal'),
         illustrationModalTitle: document.getElementById('illustrationModalTitle'),
         illustrationModalImg: document.getElementById('illustrationModalImg'),
-        // 1日7件上限警告モーダル
+        // 1日上限警告モーダル
         warnLimitModal: document.getElementById('warnLimitModal'),
         warnLimitMessage: document.getElementById('warnLimitMessage')
       };
@@ -1661,17 +1664,22 @@
       // =========================================
       // 1日上限チェックヘルパー
       // =========================================
-      function getRecordCountByDate(dateStr, excludeId = '') {
-        return records.filter(r => r.date === dateStr && (!excludeId || r.id !== excludeId)).length;
+      function getDailyLimitByCategory(category) {
+        return DAILY_RECORD_LIMITS[category] || 10;
       }
 
-      function isDailyLimitReached(dateStr, excludeId = '') {
-        return getRecordCountByDate(dateStr, excludeId) >= DAILY_RECORD_LIMIT;
+      function getRecordCountByDateAndCategory(dateStr, category, excludeId = '') {
+        return records.filter(r => r.date === dateStr && (r.category || 'JRA') === category && (!excludeId || r.id !== excludeId)).length;
       }
 
-      function openWarnLimitModal(dateStr) {
+      function isDailyLimitReached(dateStr, category, excludeId = '') {
+        return getRecordCountByDateAndCategory(dateStr, category, excludeId) >= getDailyLimitByCategory(category);
+      }
+
+      function openWarnLimitModal(dateStr, category) {
         const [, mm, dd] = dateStr.split('-');
-        els.warnLimitMessage.innerHTML = `${Number(mm)}月${Number(dd)}日は1日${DAILY_RECORD_LIMIT}件の上限に達したにゃ！<br>やりすぎ注意だにゃ。既存データの編集・削除はできるにゃよ。`;
+        const limit = getDailyLimitByCategory(category);
+        els.warnLimitMessage.innerHTML = `${Number(mm)}月${Number(dd)}日の${escapeHtml(category)}は1日${limit}回の上限に達したにゃ！<br>やりすぎ注意だにゃ。既存データの編集・削除はできるにゃよ。`;
         els.warnLimitModal.classList.add('open');
       }
 
@@ -2341,9 +2349,13 @@
       }
 
       function openRecordModal(editItem = null) {
-        if (!editItem && isDailyLimitReached(selectedDate)) {
-          openWarnLimitModal(selectedDate);
-          return;
+        if (!editItem && isDailyLimitReached(selectedDate, formCategory)) {
+          const fallbackCategory = CATEGORIES.find(cat => !isDailyLimitReached(selectedDate, cat));
+          if (!fallbackCategory) {
+            openWarnLimitModal(selectedDate, formCategory);
+            return;
+          }
+          formCategory = fallbackCategory;
         }
 
         els.recordForm.reset();
@@ -2399,7 +2411,7 @@
       document.getElementById('closeIllustrationModalBtn').addEventListener('click', closeIllustrationModal);
       document.getElementById('cancelIllustrationModalBtn').addEventListener('click', closeIllustrationModal);
 
-      // 1日7件上限警告モーダル操作
+      // 1日上限警告モーダル操作
       document.getElementById('closeWarnLimitModalBtn').addEventListener('click', closeWarnLimitModal);
       document.getElementById('cancelWarnLimitModalBtn').addEventListener('click', closeWarnLimitModal);
 
@@ -2528,8 +2540,8 @@
       els.recDateInput.addEventListener('change', (e) => {
         const targetDate = e.target.value;
         const editId = els.editRecordId.value;
-        if (!editId && targetDate && isDailyLimitReached(targetDate)) {
-          openWarnLimitModal(targetDate);
+        if (!editId && targetDate && isDailyLimitReached(targetDate, formCategory)) {
+          openWarnLimitModal(targetDate, formCategory);
           e.target.value = selectedDate;
         }
       });
@@ -2538,7 +2550,14 @@
       els.categoryChipGrid.addEventListener('click', (e) => {
         const chip = e.target.closest('[data-form-cat]');
         if (!chip) return;
-        formCategory = chip.dataset.formCat;
+        const nextCategory = chip.dataset.formCat;
+        const editId = els.editRecordId.value;
+        const targetDate = els.recDateInput.value || selectedDate;
+        if (!editId && isDailyLimitReached(targetDate, nextCategory)) {
+          openWarnLimitModal(targetDate, nextCategory);
+          return;
+        }
+        formCategory = nextCategory;
         renderFormChips();
       });
 
@@ -2590,8 +2609,8 @@
         const date = els.recDateInput.value || selectedDate;
         const editId = els.editRecordId.value;
 
-        if (!editId && isDailyLimitReached(date)) {
-          openWarnLimitModal(date);
+        if (!editId && isDailyLimitReached(date, formCategory)) {
+          openWarnLimitModal(date, formCategory);
           return;
         }
 
